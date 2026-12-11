@@ -51,35 +51,38 @@ class EmailService:
     
     def send_contact_inquiry_notification(self, inquiry: Dict[str, Any]) -> bool:
         """Send notification email for new contact inquiry"""
-        subject = f"New Contact Inquiry from {inquiry['name']}"
+        name = inquiry.get("full_name") or inquiry.get("name") or "Customer"
+        email = inquiry.get("email") or ""
+        message = inquiry.get("message") or ""
+        subject = f"New Contact Inquiry from {name}"
         
         body = f"""
         <h2>New Contact Inquiry</h2>
-        <p><strong>Name:</strong> {inquiry['name']}</p>
-        <p><strong>Email:</strong> {inquiry['email']}</p>
+        <p><strong>Name:</strong> {name}</p>
+        <p><strong>Email:</strong> {email or 'Not provided'}</p>
         <p><strong>Phone:</strong> {inquiry.get('phone', 'Not provided')}</p>
         <p><strong>Company:</strong> {inquiry.get('company', 'Not provided')}</p>
         <p><strong>Service Interest:</strong> {inquiry.get('service_interest', 'Not specified')}</p>
         <p><strong>Message:</strong></p>
-        <p>{inquiry['message']}</p>
-        <p><strong>Submitted:</strong> {inquiry['created_at']}</p>
+        <p>{message}</p>
+        <p><strong>Submitted:</strong> {inquiry.get('created_at', 'Not provided')}</p>
         """
         
         # Send to admin
         admin_sent = self.send_email(self.admin_email, subject, body, is_html=True)
         
-        # Send confirmation to customer
-        customer_subject = "Thank you for contacting HD MONKS"
-        customer_body = f"""
-        <h2>Thank you for your inquiry!</h2>
-        <p>Dear {inquiry['name']},</p>
-        <p>We have received your inquiry and will get back to you within 24 hours.</p>
-        <p><strong>Your message:</strong></p>
-        <p>{inquiry['message']}</p>
-        <p>Best regards,<br>HD MONKS Team</p>
-        """
-        
-        customer_sent = self.send_email(inquiry['email'], customer_subject, customer_body, is_html=True)
+        customer_sent = False
+        if email:
+            customer_subject = "Thank you for contacting HD MONKS"
+            customer_body = f"""
+            <h2>Thank you for your inquiry!</h2>
+            <p>Dear {name},</p>
+            <p>We have received your inquiry and will get back to you within 24 hours.</p>
+            <p><strong>Your message:</strong></p>
+            <p>{message}</p>
+            <p>Best regards,<br>HD MONKS Team</p>
+            """
+            customer_sent = self.send_email(email, customer_subject, customer_body, is_html=True)
         
         return admin_sent or customer_sent
     
