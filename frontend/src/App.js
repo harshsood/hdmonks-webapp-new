@@ -47,6 +47,7 @@ import AttendanceManagement from "./pages/hrms/AttendanceManagement";
 import LeaveManagement from "./pages/hrms/LeaveManagement";
 import SalaryManagement from "./pages/hrms/SalaryManagement";
 import HRMSLayout from "./pages/hrms/HRMSLayout";
+import TrademarkRegistration from "./pages/TrademarkRegistration";
 
 function App() {
   return (
@@ -60,6 +61,8 @@ function App() {
           <Routes>
             {/* Public Routes */}
             <Route path="/" element={<Home />} />
+            <Route path="/trademark-registration" element={<TrademarkRegistration />} />
+            <Route path="/trademark-registration/" element={<TrademarkRegistration />} />
             <Route path="/service/:serviceId" element={<ServiceDetail />} />
             <Route path="/dashboard" element={<ProtectedUserRoute><UserDashboard /></ProtectedUserRoute>} />
             <Route path="/dashboard/services/:serviceId" element={<ProtectedUserRoute><UserServicePage /></ProtectedUserRoute>} />

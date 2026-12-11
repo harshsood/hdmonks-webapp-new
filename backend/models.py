@@ -93,11 +93,12 @@ class StageUpdate(BaseModel):
 class ContactInquiry(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     full_name: str
-    email: str
+    email: Optional[str] = ""
     phone: Optional[str] = None
     company: Optional[str] = None
-    message: str
+    message: Optional[str] = ""
     service_interest: Optional[str] = None
+    business_type: Optional[str] = None
     status: str = "new"  # new, contacted, qualified, closed
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
@@ -107,11 +108,12 @@ class ContactInquiryCreate(BaseModel):
     full_name: Optional[str] = None
     # legacy support for older clients
     name: Optional[str] = None
-    email: str
+    email: Optional[str] = ""
     phone: Optional[str] = None
     company: Optional[str] = None
-    message: str
+    message: Optional[str] = ""
     service_interest: Optional[str] = None
+    business_type: Optional[str] = None
 
 
 # ===== TIME SLOT AND BOOKING MODELS =====

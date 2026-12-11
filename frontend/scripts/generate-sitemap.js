@@ -42,6 +42,14 @@ function generateSitemap() {
   sitemap += `    <priority>1.0</priority>\n`;
   sitemap += `  </url>\n`;
 
+  // Add trademark registration landing page
+  sitemap += `  <url>\n`;
+  sitemap += `    <loc>${DOMAIN}/trademark-registration/</loc>\n`;
+  sitemap += `    <lastmod>${today}</lastmod>\n`;
+  sitemap += `    <changefreq>monthly</changefreq>\n`;
+  sitemap += `    <priority>0.9</priority>\n`;
+  sitemap += `  </url>\n`;
+
   // Add service pages
   serviceIds.forEach(serviceId => {
     sitemap += `  <url>\n`;
