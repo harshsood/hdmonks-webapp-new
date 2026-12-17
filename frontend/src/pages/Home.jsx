@@ -94,6 +94,7 @@ const Home = () => {
   const [businessType, setBusinessType] = useState('startup');
   const [stages, setStages] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [isSubmittingContact, setIsSubmittingContact] = useState(false);
   const [isBookingOpen, setIsBookingOpen] = useState(false);
   const [isComparisonOpen, setIsComparisonOpen] = useState(false);
   const [hasShownComparison, setHasShownComparison] = useState(false);
@@ -145,24 +146,34 @@ const Home = () => {
 
   const handleContactSubmit = async (e) => {
     e.preventDefault();
-    const formData = new FormData(e.target);
+    if (isSubmittingContact) return;
+
+    setIsSubmittingContact(true);
+    const formElement = e.currentTarget;
+    const formData = new FormData(formElement);
     const data = {
       full_name: formData.get('full_name'),
       email: formData.get('email'),
       phone: formData.get('phone'),
       business_type: formData.get('business_type'),
-      message: formData.get('message')
+      message: formData.get('message'),
+      website: formData.get('website')
     };
 
     try {
       const response = await axios.post(`${API}/contact`, data);
       if (response.data.success) {
         toast.success('Thank you! We will get back to you soon.');
-        e.target.reset();
+        formElement.reset();
       }
     } catch (error) {
-      console.error('Error submitting contact form:', error);
-      toast.error('Failed to submit inquiry. Please try again.');
+      toast.error(
+        error.response?.status === 429
+          ? 'Too many attempts. Please wait a few minutes before trying again.'
+          : 'Failed to submit inquiry. Please try again.'
+      );
+    } finally {
+      setIsSubmittingContact(false);
     }
   };
 
@@ -433,6 +444,10 @@ const Home = () => {
 
           <Card className="p-8 bg-white text-gray-900">
             <form onSubmit={handleContactSubmit} className="space-y-6">
+              <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: '1px', height: '1px', overflow: 'hidden' }}>
+                <label htmlFor="contact-website">Leave this field empty</label>
+                <input id="contact-website" type="text" name="website" tabIndex={-1} autoComplete="off" />
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                   <label className="block text-sm font-medium mb-2">Full Name</label>
@@ -488,11 +503,15 @@ const Home = () => {
                 ></textarea>
               </div>
 
+              <p className="text-sm text-gray-600">
+                Your contact details are sent to HD MONKS so our team can respond to this inquiry.
+              </p>
               <Button
                 type="submit"
+                disabled={isSubmittingContact}
                 className="w-full bg-orange-500 hover:bg-orange-600 text-white py-6 text-lg"
               >
-                Submit Inquiry
+                {isSubmittingContact ? 'Submitting...' : 'Submit Inquiry'}
                 <CheckCircle2 className="ml-2 h-5 w-5" />
               </Button>
             </form>

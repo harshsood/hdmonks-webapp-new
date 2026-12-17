@@ -105,15 +105,16 @@ class ContactInquiry(BaseModel):
 
 
 class ContactInquiryCreate(BaseModel):
-    full_name: Optional[str] = None
+    full_name: Optional[str] = Field(default=None, max_length=120)
     # legacy support for older clients
-    name: Optional[str] = None
-    email: Optional[str] = ""
-    phone: Optional[str] = None
-    company: Optional[str] = None
-    message: Optional[str] = ""
-    service_interest: Optional[str] = None
-    business_type: Optional[str] = None
+    name: Optional[str] = Field(default=None, max_length=120)
+    email: Optional[str] = Field(default="", max_length=254)
+    phone: Optional[str] = Field(default=None, max_length=30)
+    company: Optional[str] = Field(default=None, max_length=160)
+    message: Optional[str] = Field(default="", max_length=3000)
+    service_interest: Optional[str] = Field(default=None, max_length=120)
+    business_type: Optional[str] = Field(default=None, max_length=120)
+    website: Optional[str] = Field(default=None, max_length=200)
 
 
 # ===== TIME SLOT AND BOOKING MODELS =====

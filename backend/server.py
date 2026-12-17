@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Query, Request
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 #from starlette.middleware.cors import CORSMiddleware
@@ -6,8 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 import os
 import logging
 import uuid
+import re
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 from datetime import datetime
 from bson import ObjectId
 
@@ -18,7 +19,8 @@ from models import (
 )
 from database import database
 from email_service import email_service
-from admin_routes import admin_router
+from admin_routes import admin_router, verify_admin_token
+from contact_protection import contact_submission_rate_limiter
 from partner_routes import partner_router
 from user_routes import user_router
 from hrms_routes import hrms_router
@@ -131,16 +133,46 @@ async def get_service(service_id: str):
 
 
 @api_router.post("/contact")
-async def submit_contact_inquiry(inquiry: ContactInquiryCreate):
+async def submit_contact_inquiry(inquiry: ContactInquiryCreate, request: Request):
     """Submit a contact inquiry"""
     try:
+        if inquiry.website and inquiry.website.strip():
+            return {
+                "success": True,
+                "message": "Thank you for your inquiry! We will get back to you soon."
+            }
+
+        client_ip = request.client.host if request.client else ""
+        if contact_submission_rate_limiter.is_limited(client_ip):
+            raise HTTPException(
+                status_code=429,
+                detail="Too many submissions. Please wait before trying again."
+            )
+
         # Normalize legacy `name` -> `full_name`
-        inquiry_payload = inquiry.dict()
+        inquiry_payload = inquiry.dict(exclude={"website"})
         if not inquiry_payload.get('full_name') and inquiry_payload.get('name'):
             inquiry_payload['full_name'] = inquiry_payload.get('name')
 
-        if not inquiry_payload.get('full_name'):
+        full_name = (inquiry_payload.get('full_name') or "").strip()
+        if not full_name:
             raise HTTPException(status_code=400, detail="Missing full_name")
+        inquiry_payload['full_name'] = full_name
+        inquiry_payload.pop('name', None)
+
+        for field in ('email', 'phone', 'company', 'message', 'service_interest', 'business_type'):
+            value = inquiry_payload.get(field)
+            if isinstance(value, str):
+                inquiry_payload[field] = value.strip()
+
+        email = inquiry_payload.get('email') or ""
+        if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            raise HTTPException(status_code=400, detail="Enter a valid email address.")
+
+        phone = inquiry_payload.get('phone') or ""
+        phone_digits = re.sub(r"\D", "", phone)
+        if phone and not 7 <= len(phone_digits) <= 15:
+            raise HTTPException(status_code=400, detail="Enter a valid phone number.")
 
         inquiry_obj = ContactInquiry(**inquiry_payload)
         inquiry_data = inquiry_obj.dict()
@@ -155,14 +187,13 @@ async def submit_contact_inquiry(inquiry: ContactInquiryCreate):
         logger.info(f"Contact inquiry created: {created_inquiry['id']}")
         return {
             "success": True,
-            "message": "Thank you for your inquiry! We will get back to you soon.",
-            "data": created_inquiry
+            "message": "Thank you for your inquiry! We will get back to you soon."
         }
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error creating contact inquiry: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("Error creating contact inquiry (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Unable to submit inquiry right now.") from e
 
 
 @api_router.get("/timeslots")
@@ -492,7 +523,11 @@ async def delete_service(stage_id: int, service_id: str):
 
 
 @api_router.get("/admin/inquiries")
-async def get_all_inquiries(skip: int = 0, limit: int = 100):
+async def get_all_inquiries(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    session: dict = Depends(verify_admin_token)
+):
     """Get all contact inquiries (Admin)"""
     try:
         inquiries = await database.get_all_inquiries(skip, limit)
@@ -504,7 +539,11 @@ async def get_all_inquiries(skip: int = 0, limit: int = 100):
 
 
 @api_router.put("/admin/inquiries/{inquiry_id}/status")
-async def update_inquiry_status(inquiry_id: str, status: str):
+async def update_inquiry_status(
+    inquiry_id: str,
+    status: Literal["new", "contacted", "closed"],
+    session: dict = Depends(verify_admin_token)
+):
     """Update inquiry status (Admin)"""
     try:
         success = await database.update_inquiry_status(inquiry_id, status)

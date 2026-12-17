@@ -413,6 +413,7 @@ class Database:
             await self.db.hrms_holidays.create_index("holiday_date")
             await self.db.hrms_salary_templates.create_index("name", unique=True)
             await self.db.hrms_salary_assignments.create_index([("employee_id", 1), ("effective_date", -1)])
+            await self.db.hrms_payslips.create_index([("employee_id", 1), ("period", 1)], unique=True)
             default_leave_types = [
                 {"code": "CASUAL", "name": "Casual Leave", "annual_entitlement": 12, "accrual_frequency": "monthly", "carry_forward_allowed": False, "carry_forward_limit": 0, "encashment_allowed": False, "encashment_limit": 0, "allow_half_day": True, "allow_hourly": False, "requires_hr_approval": False, "is_active": True},
                 {"code": "SICK", "name": "Sick Leave", "annual_entitlement": 12, "accrual_frequency": "monthly", "carry_forward_allowed": False, "carry_forward_limit": 0, "encashment_allowed": False, "encashment_limit": 0, "allow_half_day": True, "allow_hourly": False, "requires_hr_approval": False, "is_active": True},
@@ -759,6 +760,17 @@ class Database:
             await self.connect()
         await self.db.hrms_salary_assignments.insert_one(self._serialize_datetime(data))
         return await self.db.hrms_salary_assignments.find_one({"id": data["id"]}, {"_id": 0})
+
+    async def list_hrms_payslips(self, employee_id: str) -> List[Dict[str, Any]]:
+        if self.db is None:
+            await self.connect()
+        return await self.db.hrms_payslips.find({"employee_id": employee_id}, {"_id": 0}).sort("period", -1).to_list(length=120)
+
+    async def create_hrms_payslip(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        if self.db is None:
+            await self.connect()
+        await self.db.hrms_payslips.insert_one(self._serialize_datetime(data))
+        return await self.db.hrms_payslips.find_one({"id": data["id"]}, {"_id": 0})
 
     # ===== HRMS ORGANIZATION HIERARCHY =====
     async def list_hrms_resources(self, resource: str, query: Dict[str, Any] | None = None) -> List[Dict[str, Any]]:

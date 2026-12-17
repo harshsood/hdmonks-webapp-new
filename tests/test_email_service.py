@@ -10,7 +10,7 @@ class ContactInquiryNotificationTests(unittest.TestCase):
         service.send_email = Mock(return_value=True)
 
         sent = service.send_contact_inquiry_notification({
-            "full_name": "Demo User",
+            "full_name": "Demo <User>",
             "email": "",
             "phone": "9989989989",
             "company": "Snapping Turtles",
@@ -21,8 +21,8 @@ class ContactInquiryNotificationTests(unittest.TestCase):
         service.send_email.assert_called_once()
         args, kwargs = service.send_email.call_args
         self.assertEqual(args[0], service.admin_email)
-        self.assertEqual(args[1], "New Contact Inquiry from Demo User")
-        self.assertIn("Demo User", args[2])
+        self.assertEqual(args[1], "New Contact Inquiry")
+        self.assertIn("Demo &lt;User&gt;", args[2])
         self.assertIn("Not provided", args[2])
         self.assertTrue(kwargs["is_html"])
 

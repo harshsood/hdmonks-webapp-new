@@ -1,5 +1,6 @@
 import smtplib
 import os
+from html import escape
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from typing import Dict, Any
@@ -26,7 +27,7 @@ class EmailService:
     def send_email(self, to_email: str, subject: str, body: str, is_html: bool = False) -> bool:
         """Send an email"""
         if not self.is_configured:
-            logger.info(f"EMAIL (not sent - not configured): To: {to_email}, Subject: {subject}")
+            logger.info("Email notification skipped because SMTP is not configured.")
             return False
         
         try:
@@ -42,30 +43,30 @@ class EmailService:
                 server.login(self.smtp_username, self.smtp_password)
                 server.send_message(msg)
             
-            logger.info(f"Email sent successfully to {to_email}")
+            logger.info("Email notification sent successfully.")
             return True
             
         except Exception as e:
-            logger.error(f"Failed to send email to {to_email}: {str(e)}")
+            logger.error("Email delivery failed (%s).", type(e).__name__)
             return False
     
     def send_contact_inquiry_notification(self, inquiry: Dict[str, Any]) -> bool:
         """Send notification email for new contact inquiry"""
-        name = inquiry.get("full_name") or inquiry.get("name") or "Customer"
-        email = inquiry.get("email") or ""
-        message = inquiry.get("message") or ""
-        subject = f"New Contact Inquiry from {name}"
+        name = escape(str(inquiry.get("full_name") or inquiry.get("name") or "Customer"))
+        email = escape(str(inquiry.get("email") or ""))
+        message = escape(str(inquiry.get("message") or ""))
+        subject = "New Contact Inquiry"
         
         body = f"""
         <h2>New Contact Inquiry</h2>
         <p><strong>Name:</strong> {name}</p>
         <p><strong>Email:</strong> {email or 'Not provided'}</p>
-        <p><strong>Phone:</strong> {inquiry.get('phone', 'Not provided')}</p>
-        <p><strong>Company:</strong> {inquiry.get('company', 'Not provided')}</p>
-        <p><strong>Service Interest:</strong> {inquiry.get('service_interest', 'Not specified')}</p>
+        <p><strong>Phone:</strong> {escape(str(inquiry.get('phone') or 'Not provided'))}</p>
+        <p><strong>Company:</strong> {escape(str(inquiry.get('company') or 'Not provided'))}</p>
+        <p><strong>Service Interest:</strong> {escape(str(inquiry.get('service_interest') or 'Not specified'))}</p>
         <p><strong>Message:</strong></p>
         <p>{message}</p>
-        <p><strong>Submitted:</strong> {inquiry.get('created_at', 'Not provided')}</p>
+        <p><strong>Submitted:</strong> {escape(str(inquiry.get('created_at', 'Not provided')))}</p>
         """
         
         # Send to admin

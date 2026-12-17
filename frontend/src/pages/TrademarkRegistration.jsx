@@ -54,7 +54,7 @@ function getWhatsAppPhone(phone) {
 
 const TrademarkRegistration = () => {
   const { settings } = useSettings();
-  const [form, setForm] = useState({ fullName: '', mobile: '', brandName: '', businessType: '' });
+  const [form, setForm] = useState({ fullName: '', mobile: '', brandName: '', businessType: '', website: '' });
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState({ type: '', message: '' });
   const [submitting, setSubmitting] = useState(false);
@@ -155,17 +155,23 @@ const TrademarkRegistration = () => {
         company: form.brandName.trim(),
         business_type: form.businessType,
         message: `Trademark registration enquiry for ${form.brandName.trim()}.`,
-        service_interest: 'Trademark Registration'
+        service_interest: 'Trademark Registration',
+        website: form.website
       });
       if (response.data.success) {
         setStatus({ type: 'success', message: 'Thank you! Our team will contact you shortly.' });
-        setForm({ fullName: '', mobile: '', brandName: '', businessType: '' });
+        setForm({ fullName: '', mobile: '', brandName: '', businessType: '', website: '' });
         trackConversion('trademark_form_submission');
       } else {
         setStatus({ type: 'error', message: 'We could not submit your enquiry. Please try again or call us.' });
       }
     } catch (error) {
-      setStatus({ type: 'error', message: 'Submission failed. Please try again or contact us by phone or WhatsApp.' });
+      setStatus({
+        type: 'error',
+        message: error.response?.status === 429
+          ? 'Too many attempts. Please wait a few minutes before trying again.'
+          : 'Submission failed. Please try again or contact us by phone or WhatsApp.'
+      });
     } finally {
       setSubmitting(false);
     }
@@ -226,6 +232,10 @@ const TrademarkRegistration = () => {
                 </div>
               </div>
               <form onSubmit={handleSubmit} noValidate>
+                <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: '1px', height: '1px', overflow: 'hidden' }}>
+                  <label htmlFor="trademark-website">Leave this field empty</label>
+                  <input id="trademark-website" name="website" type="text" value={form.website} onChange={handleChange} tabIndex={-1} autoComplete="off" />
+                </div>
                 <div className="tm-field">
                   <label htmlFor="fullName">Full Name</label>
                   <input id="fullName" name="fullName" value={form.fullName} onChange={handleChange} placeholder="Enter your full name" aria-invalid={Boolean(errors.fullName)} />
@@ -256,6 +266,9 @@ const TrademarkRegistration = () => {
                 <button type="submit" className="tm-submit" disabled={submitting}>
                   {submitting ? 'Submitting...' : 'Get Free Consultation'}
                 </button>
+                <p className="text-xs text-gray-600">
+                  Your contact details are sent to HD MONKS so our team can respond to this inquiry.
+                </p>
                 {status.message && (
                   <div className={`tm-status ${status.type}`} role="status">{status.message}</div>
                 )}

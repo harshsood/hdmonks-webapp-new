@@ -1,0 +1,80 @@
+import unittest
+
+from backend.hrms_payroll import calculate_payroll
+
+
+class PayrollCalculationTests(unittest.TestCase):
+    def test_pay_is_prorated_for_attendance_and_approved_unpaid_leave_once(self):
+        result = calculate_payroll(
+            {
+                "earnings": [{"code": "BASIC", "amount": 3100}],
+                "deductions": [{"code": "PF", "amount": 310}],
+            },
+            "2026-01",
+            [
+                {"attendance_date": "2026-01-05", "status": "ABSENT"},
+                {"attendance_date": "2026-01-06", "status": "HALF_DAY"},
+                {"attendance_date": "2026-01-07", "status": "ON_LEAVE"},
+            ],
+            [{
+                "leave_type": "UNPAID", "status": "approved", "start_date": "2026-01-07",
+                "end_date": "2026-01-07", "duration": "full_day", "days": 1,
+            }],
+        )
+
+        self.assertEqual(result["unpaid_days"], 2.5)
+        self.assertEqual(result["payable_days"], 28.5)
+        self.assertEqual(result["gross_pay"], 2850)
+        self.assertEqual(result["total_deductions"], 285)
+        self.assertEqual(result["net_pay"], 2565)
+
+    def test_unapproved_or_paid_leave_and_missing_attendance_do_not_reduce_pay(self):
+        result = calculate_payroll(
+            {"earnings": [{"code": "BASIC", "amount": 3100}], "deductions": []},
+            "2026-01",
+            [{"attendance_date": "2026-01-06", "status": "ABSENT"}],
+            [
+                {"leave_type": "UNPAID", "status": "pending_hr", "start_date": "2026-01-05", "end_date": "2026-01-05"},
+                {"leave_type": "CASUAL", "status": "approved", "start_date": "2026-01-06", "end_date": "2026-01-06"},
+            ],
+        )
+
+        self.assertEqual(result["unpaid_days"], 0)
+        self.assertEqual(result["gross_pay"], 3100)
+        self.assertEqual(result["net_pay"], 3100)
+
+    def test_percentage_components_use_configured_earning_base(self):
+        result = calculate_payroll(
+            {
+                "earnings": [{"code": "BASIC", "amount": 2000}, {"code": "HRA", "percentage": 50, "calculation_base": "BASIC"}],
+                "deductions": [{"code": "PF", "percentage": 10, "calculation_base": "BASIC"}],
+            },
+            "2026-02",
+            [],
+            [],
+        )
+
+        self.assertEqual(result["gross_pay"], 3000)
+        self.assertEqual(result["total_deductions"], 200)
+        self.assertEqual(result["net_pay"], 2800)
+
+    def test_mid_month_revision_is_prorated_from_its_effective_date(self):
+        result = calculate_payroll(
+            [
+                {"id": "first", "effective_date": "2026-01-01", "earnings": [{"code": "BASIC", "amount": 3100}], "deductions": []},
+                {"id": "revision", "effective_date": "2026-01-16", "earnings": [{"code": "BASIC", "amount": 6200}], "deductions": []},
+            ],
+            "2026-01",
+            [{"attendance_date": "2026-01-20", "status": "ABSENT"}],
+            [],
+        )
+
+        self.assertEqual(result["gross_pay"], 4500)
+        self.assertEqual(result["unpaid_days"], 1)
+        self.assertEqual(result["payable_days"], 30)
+        self.assertEqual(result["period_days"], 31)
+        self.assertEqual(result["eligible_days"], 31)
+
+
+if __name__ == "__main__":
+    unittest.main()
