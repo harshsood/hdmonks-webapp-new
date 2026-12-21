@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, FileText, History, LockKeyhole, Plus, Save, ShieldAlert, Trash2 } from 'lucide-react';
 import axios from 'axios';
+import { Toaster, toast } from 'sonner';
 import { useHRMSAuth } from '../../contexts/HRMSAuthContext';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api/hrms/salary`;
@@ -9,6 +10,20 @@ const earningCodes = ['BASIC', 'HRA', 'CONVEYANCE', 'SPECIAL_ALLOWANCE', 'MEDICA
 const deductionCodes = ['PF', 'ESI', 'PROFESSIONAL_TAX', 'TDS', 'LOAN', 'ADVANCE', 'OTHER_DEDUCTION', 'LWF'];
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const blankComponent = (componentType, code) => ({ name: code, component_type: componentType, code, amount: 0, percentage: null, calculation_base: null, is_variable: false });
+const getApiErrorMessage = (error, fallback) => {
+  const detail = error?.response?.data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((item) => {
+      const location = Array.isArray(item?.loc) ? item.loc.join('.') : '';
+      const message = typeof item?.msg === 'string' ? item.msg : 'Invalid value';
+      return location ? `${location}: ${message}` : message;
+    }).join('; ');
+  }
+  if (typeof detail?.message === 'string') return detail.message;
+  if (typeof error?.response?.data?.message === 'string') return error.response.data.message;
+  return fallback;
+};
 const monthlyEarningValues = (earnings) => {
   const bases = Object.fromEntries(earnings.filter((item) => item.percentage === null || item.percentage === undefined).map((item) => [item.code, Number(item.amount || 0)]));
   bases.GROSS = Object.values(bases).reduce((total, amount) => total + amount, 0);
@@ -92,7 +107,7 @@ const SalaryManagement = () => {
       setSalary(salaryResponse.data.data);
       setHistory(historyResponse.data.data || []);
       setPayslips(payslipResponse.data.data || []);
-    } catch (loadError) { setError(loadError.response?.data?.detail || 'Unable to load salary information.'); }
+    } catch (loadError) { setError(getApiErrorMessage(loadError, 'Unable to load salary information.')); }
     finally { setLoading(false); }
   }, [headers]);
 
@@ -111,7 +126,7 @@ const SalaryManagement = () => {
           const own = list.find((employee) => employee.user_id === user?.id);
           if (own) setSelectedEmployee(own.id);
         }
-      } catch (loadError) { setError(loadError.response?.data?.detail || 'Unable to load salary workspace.'); }
+      } catch (loadError) { setError(getApiErrorMessage(loadError, 'Unable to load salary workspace.')); }
     };
     load();
   }, [headers, canAccessSalary, canViewAny, user, refreshKey]);
@@ -134,10 +149,17 @@ const SalaryManagement = () => {
     }
     try {
       const path = salary ? `${API}/employees/${selectedEmployee}/revision` : `${API}/employees/${selectedEmployee}`;
-      await axios.post(path, { ...form, template_id: form.template_id || null, ctc: Number(form.ctc), gross_salary: Number(calculatedGross.toFixed(2)), net_salary: Number((calculatedGross - calculatedDeductions).toFixed(2)) }, { headers });
-      setMessage(salary ? 'Salary revision saved.' : 'Salary assigned.');
+      const changeType = salary && form.change_type === 'initial' ? 'revision' : form.change_type;
+      await axios.post(path, { ...form, change_type: changeType, template_id: form.template_id || null, ctc: Number(form.ctc), gross_salary: Number(calculatedGross.toFixed(2)), net_salary: Number((calculatedGross - calculatedDeductions).toFixed(2)) }, { headers });
+      const successMessage = salary ? 'Salary revision saved.' : 'Salary assigned.';
+      setMessage(successMessage);
+      toast.success(successMessage);
       await loadSalary(selectedEmployee);
-    } catch (saveError) { setError(saveError.response?.data?.detail || 'Unable to save salary.'); }
+    } catch (saveError) {
+      const errorMessage = getApiErrorMessage(saveError, 'Unable to save salary.');
+      setError(errorMessage);
+      toast.error(errorMessage);
+    }
   };
 
   const saveTemplate = async (event) => {
@@ -147,10 +169,15 @@ const SalaryManagement = () => {
     try {
       await axios.post(`${API}/templates`, template, { headers });
       setMessage('Salary template saved.');
+      toast.success('Salary template saved.');
       const response = await axios.get(`${API}/templates`, { headers });
       setTemplates(response.data.data || []);
       setTemplate({ name: '', description: '', earnings: [blankComponent('earning', 'BASIC')], deductions: [] });
-    } catch (templateError) { setError(templateError.response?.data?.detail || 'Unable to save salary template.'); }
+    } catch (templateError) {
+      const errorMessage = getApiErrorMessage(templateError, 'Unable to save salary template.');
+      setError(errorMessage);
+      toast.error(errorMessage);
+    }
   };
 
   const applyTemplate = (templateId) => {
@@ -165,11 +192,17 @@ const SalaryManagement = () => {
       const response = await axios.post(`${API}/employees/${selectedEmployee}/payslips/${period}`, {}, { headers });
       setPayslips((current) => [response.data.data, ...current]);
       setMessage(`Payslip generated for ${period}.`);
-    } catch (generateError) { setError(generateError.response?.data?.detail || 'Unable to generate payslip.'); }
+      toast.success(`Payslip generated for ${period}.`);
+    } catch (generateError) {
+      const errorMessage = getApiErrorMessage(generateError, 'Unable to generate payslip.');
+      setError(errorMessage);
+      toast.error(errorMessage);
+    }
   };
 
   return (
     <section className="space-y-6">
+      <Toaster position="top-right" richColors />
       <div><p className="text-sm font-semibold uppercase tracking-wider text-orange-600">HRMS / Payroll</p><h2 className="mt-1 text-2xl font-bold text-gray-900">Salary and payslips</h2><p className="mt-2 max-w-3xl text-sm text-gray-600">Payroll adjusts recorded absent or half-day attendance and approved unpaid leave; missing punches are not treated as absences. Statutory rates, eligibility, caps, and tax rules must be verified for the employee's location before payroll is processed.</p></div>
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}{message && <div role="status" className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{message}</div>}
       {!canAccessSalary && <div className="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-5 text-red-800"><LockKeyhole className="h-5 w-5" /><p>Salary access is restricted for your role.</p></div>}
@@ -191,7 +224,7 @@ const SalaryManagement = () => {
             {templates.length > 0 && <label className="block text-sm font-medium">Apply template<select value={form.template_id} onChange={(event) => applyTemplate(event.target.value)} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"><option value="">Choose template</option>{templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
             <label className="block text-sm font-medium">Effective date<input required type="date" value={form.effective_date} onChange={(event) => setForm({ ...form, effective_date: event.target.value })} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" /></label>
             <label className="block text-sm font-medium">Annual CTC (INR)<input required type="number" min="0" step="0.01" value={form.ctc} onChange={(event) => setForm({ ...form, ctc: event.target.value })} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" /></label>
-            <label className="block text-sm font-medium">Change type<select value={form.change_type} onChange={(event) => setForm({ ...form, change_type: event.target.value })} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"><option value="initial">Initial</option><option value="revision">Revision</option><option value="increment">Increment</option><option value="promotion">Promotion</option></select></label>
+            <label className="block text-sm font-medium">Change type<select value={salary && form.change_type === 'initial' ? 'revision' : form.change_type} onChange={(event) => setForm({ ...form, change_type: event.target.value })} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">{!salary && <option value="initial">Initial</option>}<option value="revision">Revision</option><option value="increment">Increment</option><option value="promotion">Promotion</option></select></label>
           </div>
           <ComponentEditor title="Earnings" type="earning" codes={earningCodes} components={form.earnings} onChange={(earnings) => setForm({ ...form, earnings })} />
           <ComponentEditor title="Deductions" type="deduction" codes={deductionCodes} components={form.deductions} onChange={(deductions) => setForm({ ...form, deductions })} />
