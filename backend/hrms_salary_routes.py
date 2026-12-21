@@ -17,7 +17,7 @@ from models import SalaryAssignmentCreate, SalaryRevisionCreate, SalaryTemplateC
 salary_router = APIRouter(prefix="/api/hrms/salary", tags=["HRMS Salary"])
 
 EARNING_CODES = {"BASIC", "HRA", "CONVEYANCE", "SPECIAL_ALLOWANCE", "MEDICAL_ALLOWANCE", "OTHER_ALLOWANCE", "BONUS", "INCENTIVE", "OVERTIME"}
-DEDUCTION_CODES = {"PF", "ESI", "PROFESSIONAL_TAX", "TDS", "LOAN", "ADVANCE", "OTHER_DEDUCTION"}
+DEDUCTION_CODES = {"PF", "ESI", "PROFESSIONAL_TAX", "TDS", "LOAN", "ADVANCE", "OTHER_DEDUCTION", "LWF"}
 
 
 def now_iso() -> str:
@@ -44,6 +44,12 @@ def validate_components(earnings: list, deductions: list) -> None:
             if code in codes:
                 raise HTTPException(status_code=400, detail=f"Duplicate salary component: {code}")
             codes.add(code)
+            if code == "LWF" and (
+                component.get("percentage") != 0.02
+                or component.get("calculation_base") != "BASIC"
+                or component.get("amount", 0)
+            ):
+                raise HTTPException(status_code=400, detail="LWF must be calculated as 0.02% of BASIC")
             if component.get("percentage") is not None:
                 base = component.get("calculation_base")
                 if not base or base != "GROSS" and base not in EARNING_CODES:
