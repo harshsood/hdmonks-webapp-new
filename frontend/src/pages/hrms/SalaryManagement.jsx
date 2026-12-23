@@ -34,7 +34,7 @@ const componentAmount = (component, earnings, earningsValues) => {
   const bases = earningsValues ? Object.fromEntries(earnings.map((item, index) => [item.code, earningsValues[index]])) : Object.fromEntries(earnings.filter((item) => item.percentage === null || item.percentage === undefined).map((item) => [item.code, Number(item.amount || 0)]));
   bases.GROSS = earningsValues ? earningsValues.reduce((total, amount) => total + amount, 0) : Object.values(bases).reduce((total, amount) => total + amount, 0);
   const base = bases[component.calculation_base] || 0;
-  if (component.code === 'LWF') return Math.min((bases.BASIC || 0) * 0.02 / 100, 35);
+  if (component.code === 'LWF') return Math.min((bases.GROSS || 0) * 0.2 / 100, 35);
   return base * Number(component.percentage || 0) / 100;
 };
 
@@ -48,13 +48,13 @@ const ComponentEditor = ({ title, type, codes, components, onChange }) => {
         <label className="block text-xs font-medium text-gray-600">Component<select value={item.code} onChange={(event) => {
           const code = event.target.value;
           updateComponent(index, code === 'LWF'
-            ? { code, name: code, amount: 0, percentage: 0.02, calculation_base: 'BASIC' }
+            ? { code, name: code, amount: 0, percentage: 0.2, calculation_base: 'GROSS' }
             : { code, name: code, ...(item.code === 'LWF' ? { amount: 0, percentage: null, calculation_base: null } : {}) });
         }} className="mt-1 w-full rounded-md border border-gray-300 px-2.5 py-2 text-sm text-gray-900">{codes.map((code) => <option key={code} value={code}>{code.replaceAll('_', ' ')}</option>)}</select></label>
         <label className="block text-xs font-medium text-gray-600">Calculation<select disabled={item.code === 'LWF'} value={item.percentage === null || item.percentage === undefined ? 'fixed' : 'percentage'} onChange={(event) => updateComponent(index, event.target.value === 'fixed' ? { percentage: null, calculation_base: null } : { amount: 0, percentage: 0, calculation_base: type === 'deduction' ? 'GROSS' : 'BASIC' })} className="mt-1 w-full rounded-md border border-gray-300 px-2.5 py-2 text-sm text-gray-900 disabled:bg-gray-100"><option value="fixed">Fixed amount</option><option value="percentage">Percentage</option></select></label>
         <label className="block text-xs font-medium text-gray-600">{item.percentage === null || item.percentage === undefined ? 'Monthly amount (INR)' : 'Rate (%)'}<input type="number" min="0" step="0.01" disabled={item.code === 'LWF'} value={item.percentage === null || item.percentage === undefined ? item.amount : item.percentage} onChange={(event) => updateComponent(index, item.percentage === null || item.percentage === undefined ? { amount: Number(event.target.value) } : { percentage: Number(event.target.value) })} className="mt-1 w-full rounded-md border border-gray-300 px-2.5 py-2 text-sm text-gray-900 disabled:bg-gray-100" /></label>
         {item.percentage !== null && item.percentage !== undefined && <label className="block text-xs font-medium text-gray-600">Based on<select disabled={item.code === 'LWF'} value={item.calculation_base || ''} onChange={(event) => updateComponent(index, { calculation_base: event.target.value })} className="mt-1 w-full rounded-md border border-gray-300 px-2.5 py-2 text-sm text-gray-900 disabled:bg-gray-100"><option value="">Choose base</option>{(type === 'earning' ? ['BASIC', 'GROSS', ...earningCodes.filter((code) => code !== 'BASIC')] : ['GROSS', ...earningCodes]).map((code) => <option key={code} value={code}>{code}</option>)}</select></label>}
-        {item.code === 'LWF' && <p className="text-xs text-gray-500 sm:col-span-2 lg:col-span-4">0.02% of basic salary, capped at ₹35 per month.</p>}
+        {item.code === 'LWF' && <p className="text-xs text-gray-500 sm:col-span-2 lg:col-span-4">0.2% of gross salary, capped at ₹35 per month.</p>}
         <button type="button" aria-label={`Remove ${item.code}`} title="Remove component" onClick={() => onChange(components.filter((_, itemIndex) => itemIndex !== index))} className="flex h-9 w-9 items-center justify-center rounded-md text-gray-500 hover:bg-red-50 hover:text-red-700"><Trash2 className="h-4 w-4" /></button>
       </div>)}
       {components.length === 0 && <p className="text-sm text-gray-500">No {title.toLowerCase()} configured.</p>}
@@ -214,7 +214,7 @@ const SalaryManagement = () => {
           <div className="flex items-center gap-2"><ShieldAlert className="h-5 w-5 text-orange-600" /><h3 className="text-lg font-semibold">Current salary structure</h3></div>
           {salary ? <>
             <div className="mt-4 grid gap-3 sm:grid-cols-3">{[['Annual CTC', salary.ctc], ['Monthly gross', salary.gross_salary], ['Estimated monthly net', salary.net_salary]].map(([label, amount]) => <div key={label} className="rounded-md bg-gray-50 p-3"><p className="text-xs uppercase text-gray-500">{label}</p><p className="mt-1 text-lg font-semibold">{currency.format(amount)}</p></div>)}</div>
-            <div className="mt-5 grid gap-5 md:grid-cols-2">{[['Monthly earnings', salary.earnings || []], ['Monthly deductions', salary.deductions || []]].map(([title, components]) => <div key={title}><h4 className="mb-2 text-sm font-semibold">{title}</h4>{components.map((item, index) => <div key={`${item.code}-${index}`} className="flex justify-between border-b border-gray-100 py-2 text-sm"><span>{item.name || item.code.replaceAll('_', ' ')}</span><span>{item.percentage ? `${item.percentage}% of ${item.calculation_base}` : currency.format(item.amount)}</span></div>)}</div>)}</div>
+            <div className="mt-5 grid gap-5 md:grid-cols-2">{[['Monthly earnings', salary.earnings || []], ['Monthly deductions', salary.deductions || []]].map(([title, components]) => <div key={title}><h4 className="mb-2 text-sm font-semibold">{title}</h4>{components.map((item, index) => <div key={`${item.code}-${index}`} className="flex justify-between border-b border-gray-100 py-2 text-sm"><span>{item.name || item.code.replaceAll('_', ' ')}</span><span>{item.code === 'LWF' ? '0.2% of GROSS' : item.percentage ? `${item.percentage}% of ${item.calculation_base}` : currency.format(item.amount)}</span></div>)}</div>)}</div>
           </> : <p className="mt-4 text-sm text-gray-600">{loading ? 'Loading salary details…' : 'No salary assignment exists for this employee.'}</p>}
         </section>
 

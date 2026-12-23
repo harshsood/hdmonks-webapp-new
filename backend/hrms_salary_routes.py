@@ -45,11 +45,11 @@ def validate_components(earnings: list, deductions: list) -> None:
                 raise HTTPException(status_code=400, detail=f"Duplicate salary component: {code}")
             codes.add(code)
             if code == "LWF" and (
-                component.get("percentage") != 0.02
-                or component.get("calculation_base") != "BASIC"
+                component.get("percentage") != 0.2
+                or component.get("calculation_base") != "GROSS"
                 or component.get("amount", 0)
             ):
-                raise HTTPException(status_code=400, detail="LWF must be calculated as 0.02% of BASIC")
+                raise HTTPException(status_code=400, detail="LWF must be calculated as 0.2% of GROSS")
             if component.get("percentage") is not None:
                 base = component.get("calculation_base")
                 if not base or base != "GROSS" and base not in EARNING_CODES:

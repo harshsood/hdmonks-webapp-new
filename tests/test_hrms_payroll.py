@@ -58,6 +58,34 @@ class PayrollCalculationTests(unittest.TestCase):
         self.assertEqual(result["total_deductions"], 200)
         self.assertEqual(result["net_pay"], 2800)
 
+    def test_lwf_is_point_two_percent_of_gross_salary(self):
+        result = calculate_payroll(
+            {
+                "earnings": [{"code": "BASIC", "amount": 1000}, {"code": "HRA", "amount": 9000}],
+                "deductions": [{"code": "LWF", "percentage": 0.2, "calculation_base": "GROSS"}],
+            },
+            "2026-02",
+            [],
+            [],
+        )
+
+        self.assertEqual(result["gross_pay"], 10000)
+        self.assertEqual(result["total_deductions"], 20)
+        self.assertEqual(result["net_pay"], 9980)
+
+    def test_lwf_remains_capped_at_thirty_five_per_month(self):
+        result = calculate_payroll(
+            {
+                "earnings": [{"code": "BASIC", "amount": 5000}, {"code": "HRA", "amount": 15000}],
+                "deductions": [{"code": "LWF", "percentage": 0.2, "calculation_base": "GROSS"}],
+            },
+            "2026-02",
+            [],
+            [],
+        )
+
+        self.assertEqual(result["total_deductions"], 35)
+
     def test_mid_month_revision_is_prorated_from_its_effective_date(self):
         result = calculate_payroll(
             [
