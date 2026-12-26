@@ -64,6 +64,8 @@ def calculate_payroll(
 
     unpaid_by_date: dict[date, float] = {}
     paid_leave_by_date: dict[date, float] = {}
+    leave_taken_by_date: dict[date, float] = {}
+    unpaid_leave_by_date: dict[date, float] = {}
     for application in leave_applications:
         if application.get("status") != "approved":
             continue
@@ -77,13 +79,20 @@ def calculate_payroll(
         if application.get("duration") == "hours":
             if period_start <= date.fromisoformat(application["start_date"]) <= period_end:
                 target = unpaid_by_date if application.get("leave_type") == "UNPAID" else paid_leave_by_date
-                target[start] = max(target.get(start, 0), float(application.get("days", 0) or 0))
+                units = float(application.get("days", 0) or 0)
+                target[start] = max(target.get(start, 0), units)
+                leave_taken_by_date[start] = max(leave_taken_by_date.get(start, 0), units)
+                if application.get("leave_type") == "UNPAID":
+                    unpaid_leave_by_date[start] = max(unpaid_leave_by_date.get(start, 0), units)
             continue
         while start <= end:
             if start.weekday() < 5:
                 units = 0.5 if application.get("duration") == "half_day" else 1.0
                 target = unpaid_by_date if application.get("leave_type") == "UNPAID" else paid_leave_by_date
                 target[start] = max(target.get(start, 0), units)
+                leave_taken_by_date[start] = max(leave_taken_by_date.get(start, 0), units)
+                if application.get("leave_type") == "UNPAID":
+                    unpaid_leave_by_date[start] = max(unpaid_leave_by_date.get(start, 0), units)
             start += timedelta(days=1)
 
     attendance_counts: dict[str, int] = {}
@@ -109,6 +118,9 @@ def calculate_payroll(
     paid_deductions_by_code: dict[str, dict] = {}
     scheduled_days = 0
     unpaid_days = 0.0
+    leave_days_taken = 0.0
+    unpaid_leave_days = 0.0
+    leave_deduction = 0.0
     active_schedule = None
     schedule_index = 0
     current_day = period_start
@@ -119,11 +131,16 @@ def calculate_payroll(
         if active_schedule:
             scheduled_days += 1
             unpaid_units = min(1.0, unpaid_by_date.get(current_day, 0.0))
+            leave_units = min(1.0, leave_taken_by_date.get(current_day, 0.0))
+            unpaid_leave_units = min(1.0, unpaid_leave_by_date.get(current_day, 0.0))
             unpaid_days += unpaid_units
+            leave_days_taken += leave_units
+            unpaid_leave_days += unpaid_leave_units
             paid_units = 1.0 - unpaid_units
             earnings = active_schedule.get("earnings", [])
             deductions = active_schedule.get("deductions", [])
             monthly_earnings = _monthly_earning_amounts(earnings)
+            leave_deduction += sum(monthly_earnings) * unpaid_leave_units / period_days
             earning_bases = {item["code"]: amount for item, amount in zip(earnings, monthly_earnings)}
             earning_bases["GROSS"] = sum(monthly_earnings)
             for item, amount in zip(earnings, monthly_earnings):
@@ -136,6 +153,9 @@ def calculate_payroll(
         current_day += timedelta(days=1)
 
     unpaid_days = _money(unpaid_days)
+    leave_days_taken = _money(leave_days_taken)
+    unpaid_leave_days = _money(unpaid_leave_days)
+    leave_deduction = _money(leave_deduction)
     payable_days = max(0, scheduled_days - unpaid_days)
     paid_earnings = [{**item, "amount": _money(item["amount"])} for item in paid_earnings_by_code.values()]
     paid_deductions = [{**item, "amount": _money(item["amount"])} for item in paid_deductions_by_code.values()]
@@ -148,6 +168,9 @@ def calculate_payroll(
         "eligible_days": scheduled_days,
         "payable_days": _money(payable_days),
         "unpaid_days": unpaid_days,
+        "leave_days_taken": leave_days_taken,
+        "unpaid_leave_days": unpaid_leave_days,
+        "leave_deduction": leave_deduction,
         "calculation_basis": "calendar_days",
         "attendance_summary": attendance_counts,
         "earnings": paid_earnings,

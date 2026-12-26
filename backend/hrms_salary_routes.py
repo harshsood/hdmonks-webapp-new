@@ -88,6 +88,70 @@ async def list_salary_templates(session: dict = Depends(require_hrms_permission(
     return {"success": True, "data": await database.list_hrms_salary_templates(active_only=True)}
 
 
+@salary_router.get("/monthly-summary/{period}")
+async def monthly_salary_summary(period: str, session: dict = Depends(require_hrms_permission("salary.view"))):
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
+        raise HTTPException(status_code=400, detail="Payroll period must use YYYY-MM format")
+    if period > datetime.utcnow().strftime("%Y-%m"):
+        raise HTTPException(status_code=400, detail="Future payroll periods cannot be summarized")
+
+    period_start = date.fromisoformat(f"{period}-01")
+    period_end = date(period_start.year, period_start.month, calendar.monthrange(period_start.year, period_start.month)[1])
+    employees = await database.list_hrms_employees({"employment_status": "active"}, "employee_code", 1, 0, 10000)
+    employee_ids = [employee["id"] for employee in employees]
+    assignments_by_employee: dict[str, list[dict]] = {}
+    attendance_by_employee: dict[str, list[dict]] = {}
+    leave_by_employee: dict[str, list[dict]] = {}
+    if employee_ids:
+        assignments = await database.db.hrms_salary_assignments.find({
+            "employee_id": {"$in": employee_ids},
+            "effective_date": {"$lte": period_end.isoformat()},
+        }, {"_id": 0}).to_list(length=None)
+        for assignment in assignments:
+            assignments_by_employee.setdefault(assignment["employee_id"], []).append(assignment)
+        salary_employee_ids = list(assignments_by_employee)
+        if salary_employee_ids:
+            attendance = await database.db.hrms_attendance.find({
+                "employee_id": {"$in": salary_employee_ids},
+                "attendance_date": {"$gte": period_start.isoformat(), "$lte": period_end.isoformat()},
+            }, {"_id": 0}).to_list(length=None)
+            leave_applications = await database.db.hrms_leave_applications.find({
+                "employee_id": {"$in": salary_employee_ids},
+                "status": "approved",
+                "start_date": {"$lte": period_end.isoformat()},
+                "end_date": {"$gte": period_start.isoformat()},
+            }, {"_id": 0}).to_list(length=None)
+            for record in attendance:
+                attendance_by_employee.setdefault(record["employee_id"], []).append(record)
+            for application in leave_applications:
+                leave_by_employee.setdefault(application["employee_id"], []).append(application)
+    summary = []
+    for employee in employees:
+        employee_id = employee["id"]
+        applicable = assignments_by_employee.get(employee_id, [])
+        assignment = max(applicable, key=lambda item: (item.get("effective_date", ""), item.get("created_at", "")), default=None)
+        attendance = attendance_by_employee.get(employee_id, [])
+        leave_applications = leave_by_employee.get(employee_id, [])
+        calculation = calculate_payroll(assignments, period, attendance, leave_applications) if applicable else {}
+        monthly_gross = salary_structure_totals(assignment.get("earnings", []), assignment.get("deductions", []))[0] if assignment else 0
+        summary.append({
+            "employee_id": employee_id,
+            "employee_code": employee.get("employee_code", ""),
+            "employee_name": f'{employee.get("first_name", "")} {employee.get("last_name", "")}'.strip(),
+            "has_salary": assignment is not None,
+            "monthly_gross": monthly_gross,
+            "leave_days_taken": calculation.get("leave_days_taken", 0),
+            "unpaid_leave_days": calculation.get("unpaid_leave_days", 0),
+            "leave_deduction": calculation.get("leave_deduction", 0),
+            "gross_pay": calculation.get("gross_pay", 0),
+            "total_deductions": calculation.get("total_deductions", 0),
+            "net_pay": calculation.get("net_pay", 0),
+            "payable_days": calculation.get("payable_days", 0),
+            "eligible_days": calculation.get("eligible_days", 0),
+        })
+    return {"success": True, "data": summary}
+
+
 @salary_router.post("/templates")
 async def create_salary_template(payload: SalaryTemplateCreate, session: dict = Depends(require_hrms_permission("salary.create"))):
     earnings = [component.model_dump() for component in payload.earnings]

@@ -80,6 +80,9 @@ const SalaryManagement = () => {
   const [history, setHistory] = useState([]);
   const [payslips, setPayslips] = useState([]);
   const [templates, setTemplates] = useState([]);
+  const [monthlySummary, setMonthlySummary] = useState([]);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryRefresh, setSummaryRefresh] = useState(0);
   const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7));
   const [form, setForm] = useState({ template_id: '', effective_date: '', ctc: '', change_type: 'initial', change_reason: '', earnings: [blankComponent('earning', 'BASIC')], deductions: [] });
   const [template, setTemplate] = useState({ name: '', description: '', earnings: [blankComponent('earning', 'BASIC')], deductions: [] });
@@ -139,6 +142,17 @@ const SalaryManagement = () => {
     loadSalary(selectedEmployee);
   }, [selectedEmployee, loadSalary]);
 
+  useEffect(() => {
+    if (!canViewAny || !period) return;
+    let active = true;
+    setSummaryLoading(true);
+    axios.get(`${API}/monthly-summary/${period}`, { headers })
+      .then((response) => { if (active) setMonthlySummary(response.data.data || []); })
+      .catch((loadError) => { if (active) setError(getApiErrorMessage(loadError, 'Unable to load monthly salary summary.')); })
+      .finally(() => { if (active) setSummaryLoading(false); });
+    return () => { active = false; };
+  }, [headers, canViewAny, period, refreshKey, summaryRefresh]);
+
   const saveAssignment = async (event) => {
     event.preventDefault();
     setError('');
@@ -154,6 +168,7 @@ const SalaryManagement = () => {
       const successMessage = salary ? 'Salary revision saved.' : 'Salary assigned.';
       setMessage(successMessage);
       toast.success(successMessage);
+      setSummaryRefresh((current) => current + 1);
       await loadSalary(selectedEmployee);
     } catch (saveError) {
       const errorMessage = getApiErrorMessage(saveError, 'Unable to save salary.');
@@ -209,6 +224,14 @@ const SalaryManagement = () => {
       {!canViewAny && canAccessSalary && <div className="flex items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800"><LockKeyhole className="h-5 w-5" /><p>Showing your personal salary and payslips.</p></div>}
       {canViewAny && <label className="block max-w-xl text-sm"><span className="mb-1 block font-medium">Employee</span><select value={selectedEmployee} onChange={(event) => setSelectedEmployee(event.target.value)} className="w-full rounded-md border border-gray-300 bg-white px-3 py-2.5">{employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.first_name} {employee.last_name} · {employee.employee_code}</option>)}</select></label>}
 
+      {canViewAny && <section className="rounded-lg border border-gray-200 bg-white p-5">
+        <div className="flex flex-wrap items-end justify-between gap-4"><div><h3 className="text-lg font-semibold">All employees · monthly salary</h3><p className="mt-1 text-sm text-gray-600">Live payroll estimates for active employees. Paid leave is counted but does not reduce salary.</p></div><label className="text-sm font-medium">Pay period<input type="month" max={new Date().toISOString().slice(0, 7)} value={period} onChange={(event) => setPeriod(event.target.value)} className="mt-1 block rounded-md border border-gray-300 px-3 py-2" /></label></div>
+        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[980px] text-left text-sm">
+          <thead className="border-b border-gray-200 bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="px-3 py-3 font-semibold">Employee</th><th className="px-3 py-3 font-semibold">Monthly gross</th><th className="px-3 py-3 font-semibold">Leave taken</th><th className="px-3 py-3 font-semibold">Unpaid leave</th><th className="px-3 py-3 font-semibold">Leave deduction</th><th className="px-3 py-3 font-semibold">Gross payable</th><th className="px-3 py-3 font-semibold">Net pay</th></tr></thead>
+          <tbody className="divide-y divide-gray-100">{monthlySummary.map((item) => <tr key={item.employee_id} className="hover:bg-gray-50"><td className="px-3 py-3"><button type="button" onClick={() => setSelectedEmployee(item.employee_id)} className="text-left font-medium text-gray-900 hover:text-orange-700">{item.employee_name || 'Unnamed employee'}<span className="mt-0.5 block text-xs font-normal text-gray-500">{item.employee_code}</span></button>{!item.has_salary && <span className="mt-1 block text-xs text-amber-700">No salary assignment</span>}</td><td className="whitespace-nowrap px-3 py-3">{currency.format(Number(item.monthly_gross || 0))}</td><td className="px-3 py-3">{Number(item.leave_days_taken || 0)}</td><td className="px-3 py-3">{Number(item.unpaid_leave_days || 0)}</td><td className="whitespace-nowrap px-3 py-3">{currency.format(Number(item.leave_deduction || 0))}</td><td className="whitespace-nowrap px-3 py-3">{currency.format(Number(item.gross_pay || 0))}</td><td className="whitespace-nowrap px-3 py-3 font-semibold">{currency.format(Number(item.net_pay || 0))}</td></tr>)}</tbody>
+        </table>{summaryLoading && <p className="py-4 text-sm text-gray-500">Loading monthly salary summary…</p>}{!summaryLoading && monthlySummary.length === 0 && <p className="py-4 text-sm text-gray-500">No active employees found for this period.</p>}</div>
+      </section>}
+
       {canAccessSalary && selectedEmployee && <>
         <section className="rounded-lg border border-gray-200 bg-white p-5">
           <div className="flex items-center gap-2"><ShieldAlert className="h-5 w-5 text-orange-600" /><h3 className="text-lg font-semibold">Current salary structure</h3></div>
@@ -233,7 +256,7 @@ const SalaryManagement = () => {
         </form>}
 
         <section className="rounded-lg border border-gray-200 bg-white p-5">
-          <div className="flex flex-wrap items-end justify-between gap-4"><div><h3 className="text-lg font-semibold">Monthly payroll</h3><p className="mt-1 text-sm text-gray-600">Each employee and month can have one generated payslip.</p></div>{canCalculatePayroll && <div className="flex flex-wrap items-end gap-2"><label className="text-sm font-medium">Pay period<input type="month" max={new Date().toISOString().slice(0, 7)} value={period} onChange={(event) => setPeriod(event.target.value)} className="mt-1 block rounded-md border border-gray-300 px-3 py-2" /></label><button type="button" disabled={!salary || !period} onClick={generatePayslip} className="inline-flex items-center gap-2 rounded-md bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" />Generate payslip</button></div>}</div>
+          <div className="flex flex-wrap items-end justify-between gap-4"><div><h3 className="text-lg font-semibold">Monthly payroll</h3><p className="mt-1 text-sm text-gray-600">Each employee and month can have one generated payslip.</p></div>{canCalculatePayroll && <div className="flex flex-wrap items-end gap-2">{!canViewAny && <label className="text-sm font-medium">Pay period<input type="month" max={new Date().toISOString().slice(0, 7)} value={period} onChange={(event) => setPeriod(event.target.value)} className="mt-1 block rounded-md border border-gray-300 px-3 py-2" /></label>}<button type="button" disabled={!salary || !period} onClick={generatePayslip} className="inline-flex items-center gap-2 rounded-md bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" />Generate payslip</button></div>}</div>
           <div className="mt-4 divide-y divide-gray-100">{payslips.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-medium">{item.period} <span className="ml-2 text-xs font-normal text-gray-500">{item.payable_days}/{item.eligible_days || item.period_days} payable days</span></p><p className="mt-1 text-sm text-gray-600">Gross {currency.format(item.gross_pay)} · Deductions {currency.format(item.total_deductions)} · Net <strong className="text-gray-900">{currency.format(item.net_pay)}</strong></p></div><button type="button" onClick={() => printPayslip(item)} className="inline-flex items-center gap-2 rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"><Download className="h-4 w-4" />Print / Save PDF</button></div>)}{payslips.length === 0 && <p className="py-4 text-sm text-gray-500">No payslips have been generated.</p>}</div>
         </section>
 

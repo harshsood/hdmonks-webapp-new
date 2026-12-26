@@ -43,6 +43,21 @@ class PayrollCalculationTests(unittest.TestCase):
         self.assertEqual(result["gross_pay"], 3100)
         self.assertEqual(result["net_pay"], 3100)
 
+    def test_leave_summary_separates_paid_leave_from_unpaid_leave_deduction(self):
+        result = calculate_payroll(
+            {"earnings": [{"code": "BASIC", "amount": 3100}], "deductions": []},
+            "2026-01",
+            [],
+            [
+                {"leave_type": "CASUAL", "status": "approved", "start_date": "2026-01-05", "end_date": "2026-01-05", "duration": "full_day"},
+                {"leave_type": "UNPAID", "status": "approved", "start_date": "2026-01-06", "end_date": "2026-01-06", "duration": "half_day"},
+            ],
+        )
+
+        self.assertEqual(result["leave_days_taken"], 1.5)
+        self.assertEqual(result["unpaid_leave_days"], 0.5)
+        self.assertEqual(result["leave_deduction"], 50)
+
     def test_percentage_components_use_configured_earning_base(self):
         result = calculate_payroll(
             {
