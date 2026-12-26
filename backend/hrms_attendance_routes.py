@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pymongo.errors import DuplicateKeyError
 
 from database import database
+from hrms_attendance import status_for_working_hours
 from hrms_rbac import has_permission, require_hrms_permission
 from models import AttendanceCheckRequest, AttendanceCorrectionCreate, AttendanceCorrectionDecision, AttendanceManualUpdate, AttendancePolicy
 
@@ -147,7 +148,15 @@ async def check_out(payload: AttendanceCheckRequest, session: dict = Depends(req
         raise HTTPException(status_code=400, detail="Check in before checking out")
     if existing.get("check_out"):
         raise HTTPException(status_code=409, detail="You are already checked out for this date")
-    return {"success": True, "data": await save_attendance(employee["id"], attendance_date, {"check_out": payload.occurred_at or now_iso(), "source": payload.source, "device_id": payload.device_id}, session, "check_out")}
+    check_out_at = payload.occurred_at or now_iso()
+    working_hours = hours_between(existing.get("check_in"), check_out_at, int(existing.get("break_duration_minutes", 0) or 0))
+    active_policy = next((item for item in await database.list_hrms_policies() if item.get("is_active")), {})
+    status = status_for_working_hours(
+        working_hours,
+        half_day_hours=float(active_policy.get("half_day_hours", 4)),
+        workday_hours=float(active_policy.get("workday_hours", 8)),
+    )
+    return {"success": True, "data": await save_attendance(employee["id"], attendance_date, {"check_out": check_out_at, "status": status, "source": payload.source, "device_id": payload.device_id}, session, "check_out")}
 
 
 @attendance_router.put("/{attendance_id}")
