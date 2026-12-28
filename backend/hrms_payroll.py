@@ -12,6 +12,14 @@ def _money(value: float) -> float:
 def _component_amount(component: dict, bases: dict[str, float]) -> float:
     if component.get("code") == "LWF":
         return min(bases.get("GROSS", 0) * 0.2 / 100, 35)
+    if component.get("code") == "ESI":
+        if float(bases.get("BASIC", 0) or 0) >= 21000:
+            return 0
+    if component.get("code") == "PF":
+        percentage = component.get("percentage")
+        if percentage is not None:
+            basic_salary = float(bases.get("BASIC", 0) or 0)
+            return min(basic_salary, 25000) * float(percentage) / 100
     percentage = component.get("percentage")
     if percentage is None:
         return float(component.get("amount", 0) or 0)

@@ -98,8 +98,31 @@ class PayrollCalculationTests(unittest.TestCase):
             [],
             [],
         )
-
         self.assertEqual(result["total_deductions"], 35)
+
+    def test_esi_is_only_deducted_below_twenty_one_thousand_basic(self):
+        eligible = calculate_payroll(
+            {"earnings": [{"code": "BASIC", "amount": 20999}], "deductions": [{"code": "ESI", "percentage": 0.75, "calculation_base": "GROSS"}]},
+            "2026-02", [], [],
+        )
+        ineligible = calculate_payroll(
+            {"earnings": [{"code": "BASIC", "amount": 21000}], "deductions": [{"code": "ESI", "percentage": 0.75, "calculation_base": "GROSS"}]},
+            "2026-02", [], [],
+        )
+        self.assertEqual(eligible["total_deductions"], 157.49)
+        self.assertEqual(ineligible["total_deductions"], 0)
+
+    def test_pf_is_capped_at_twenty_five_thousand_basic_salary(self):
+        at_limit = calculate_payroll(
+            {"earnings": [{"code": "BASIC", "amount": 25000}], "deductions": [{"code": "PF", "percentage": 12, "calculation_base": "BASIC"}]},
+            "2026-02", [], [],
+        )
+        above_limit = calculate_payroll(
+            {"earnings": [{"code": "BASIC", "amount": 40000}], "deductions": [{"code": "PF", "percentage": 12, "calculation_base": "BASIC"}]},
+            "2026-02", [], [],
+        )
+        self.assertEqual(at_limit["total_deductions"], 3000)
+        self.assertEqual(above_limit["total_deductions"], 3000)
 
     def test_mid_month_revision_is_prorated_from_its_effective_date(self):
         result = calculate_payroll(

@@ -30,9 +30,11 @@ const monthlyEarningValues = (earnings) => {
   return earnings.map((item) => item.percentage === null || item.percentage === undefined ? Number(item.amount || 0) : (bases[item.calculation_base] || 0) * Number(item.percentage || 0) / 100);
 };
 const componentAmount = (component, earnings, earningsValues) => {
-  if (component.percentage === null || component.percentage === undefined || component.percentage === '') return Number(component.amount || 0);
   const bases = earningsValues ? Object.fromEntries(earnings.map((item, index) => [item.code, earningsValues[index]])) : Object.fromEntries(earnings.filter((item) => item.percentage === null || item.percentage === undefined).map((item) => [item.code, Number(item.amount || 0)]));
   bases.GROSS = earningsValues ? earningsValues.reduce((total, amount) => total + amount, 0) : Object.values(bases).reduce((total, amount) => total + amount, 0);
+  if (component.code === 'ESI' && Number(bases.BASIC || 0) >= 21000) return 0;
+  if (component.percentage === null || component.percentage === undefined || component.percentage === '') return Number(component.amount || 0);
+  if (component.code === 'PF') return Math.min(Number(bases.BASIC || 0), 25000) * Number(component.percentage || 0) / 100;
   const base = bases[component.calculation_base] || 0;
   if (component.code === 'LWF') return Math.min((bases.GROSS || 0) * 0.2 / 100, 35);
   return base * Number(component.percentage || 0) / 100;
