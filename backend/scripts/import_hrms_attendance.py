@@ -2,6 +2,10 @@
 
 Dry-run by default. Pass --apply to write records after the workbook and HRMS
 employee mappings have been validated.
+
+Use --sync-existing-only to update existing records for employees in the
+workbook without inserting or deleting attendance records. Optionally combine
+it with --mark-sundays-weekly-off to create or update Sunday weekly-off rows.
 """
 
 import argparse
@@ -26,6 +30,15 @@ load_dotenv(BACKEND_DIR / ".env")
 
 from database import Database
 from hrms_attendance import status_for_working_hours
+
+SYNC_FIELDS = (
+    "check_in",
+    "check_out",
+    "break_duration_minutes",
+    "total_working_hours",
+    "status",
+    "source",
+)
 
 
 @dataclass(frozen=True)
@@ -186,12 +199,61 @@ def _expected_record(
     }
 
 
+def _sync_fields(
+    existing: dict,
+    expected: dict | None,
+    updated_at: str,
+    status_override: str | None = None,
+) -> dict | None:
+    if status_override:
+        fields = {
+            "check_in": None,
+            "check_out": None,
+            "break_duration_minutes": 0,
+            "total_working_hours": 0,
+            "status": status_override,
+            "source": "excel_import",
+        }
+    elif expected is None:
+        fields = {
+            "check_in": None,
+            "check_out": None,
+            "break_duration_minutes": 0,
+            "total_working_hours": 0,
+            "status": "ABSENT",
+            "source": "excel_import",
+        }
+    else:
+        fields = {field: expected[field] for field in SYNC_FIELDS}
+    if all(existing.get(field) == value for field, value in fields.items()):
+        return None
+    return {**fields, "updated_at": updated_at}
+
+
+def _weekly_off_record(employee_id: str, attendance_date: date, timestamp: str) -> dict:
+    return {
+        "id": str(uuid.uuid4()),
+        "employee_id": employee_id,
+        "attendance_date": attendance_date.isoformat(),
+        "check_in": None,
+        "check_out": None,
+        "break_duration_minutes": 0,
+        "total_working_hours": 0,
+        "status": "WEEKLY_OFF",
+        "source": "excel_import",
+        "created_at": timestamp,
+        "updated_at": timestamp,
+    }
+
+
 async def import_workbook(
     workbook_path: Path,
     year: int,
     month: int,
     timezone_name: str,
     apply_changes: bool,
+    sync_existing_only: bool = False,
+    mark_sundays_weekly_off: bool = False,
 ) -> None:
     entries, ignored_day_31 = read_workbook(workbook_path, year, month)
     month_days = calendar.monthrange(year, month)[1]
@@ -266,20 +328,139 @@ async def import_workbook(
             employee["id"]: code for code, employee in employees_by_code.items()
         }
 
+        if sync_existing_only:
+            expected_by_key = {
+                (record["employee_id"], record["attendance_date"]): record
+                for record in expected_records
+            }
+            weekly_off_dates = [
+                date(year, month, day)
+                for day in range(1, month_days + 1)
+                if date(year, month, day).weekday() == 6
+            ] if mark_sundays_weekly_off else []
+            weekly_off_keys = {
+                (employee_id, day.isoformat())
+                for employee_id in employee_ids
+                for day in weekly_off_dates
+            }
+            updates = []
+            unchanged = 0
+            absent_updates = 0
+            weekly_off_updates = 0
+            for existing in existing_records:
+                if existing.get("source") != "excel_import":
+                    raise RuntimeError(
+                        "Refusing to replace non-imported attendance for employee code "
+                        f"{code_by_employee_id[existing['employee_id']]} "
+                        f"on {existing['attendance_date']}; no records were written"
+                    )
+                if existing.get("approved_by"):
+                    raise RuntimeError(
+                        "Refusing to replace approved attendance for employee code "
+                        f"{code_by_employee_id[existing['employee_id']]} "
+                        f"on {existing['attendance_date']}; no records were written"
+                    )
+                key = (existing["employee_id"], existing["attendance_date"])
+                is_weekly_off = key in weekly_off_keys
+                expected = None if is_weekly_off else expected_by_key.get(key)
+                fields = _sync_fields(
+                    existing,
+                    expected,
+                    timestamp,
+                    status_override="WEEKLY_OFF" if is_weekly_off else None,
+                )
+                if fields is None:
+                    unchanged += 1
+                    continue
+                if is_weekly_off:
+                    weekly_off_updates += 1
+                elif expected is None:
+                    absent_updates += 1
+                updates.append((existing, fields))
+
+            existing_keys = set(existing_by_key)
+            skipped_new = sum(
+                (record["employee_id"], record["attendance_date"]) not in existing_keys
+                for record in expected_records
+            )
+            weekly_off_to_insert = [
+                _weekly_off_record(employee_id, date.fromisoformat(day), timestamp)
+                for employee_id, day in sorted(weekly_off_keys - existing_keys)
+            ]
+            changes = len(updates)
+            print(
+                f"Validated {len(employees_by_code)} employees and {len(expected_records)} workbook entries; "
+                f"{changes} existing records to update ({absent_updates} to ABSENT, "
+                f"{weekly_off_updates} to WEEKLY_OFF), "
+                f"{len(weekly_off_to_insert)} Sunday WEEKLY_OFF records to add, "
+                f"{unchanged} already matching, {skipped_new} workbook entries without existing records skipped, "
+                f"{ignored_day_31} day-31 cells ignored."
+            )
+            if not apply_changes:
+                print("Dry run only; no attendance records were changed. Re-run with --apply to synchronize.")
+                return
+
+            for existing, fields in updates:
+                result = await database.db.hrms_attendance.update_one(
+                    {
+                        "id": existing["id"],
+                        "employee_id": existing["employee_id"],
+                        "attendance_date": existing["attendance_date"],
+                    },
+                    {"$set": fields},
+                )
+                if result.matched_count != 1:
+                    raise RuntimeError(
+                        "Attendance changed during synchronization for "
+                        f"employee code {code_by_employee_id[existing['employee_id']]} "
+                        f"on {existing['attendance_date']}"
+                    )
+                await database.create_hrms_audit_log(
+                    {
+                        "id": str(uuid.uuid4()),
+                        "actor_user_id": "system:attendance_import",
+                        "action": "attendance_import_updated",
+                        "entity_type": "attendance",
+                        "entity_id": existing["id"],
+                        "details": {
+                            "attendance_date": existing["attendance_date"],
+                            "source": workbook_path.name,
+                            "previous_status": existing.get("status"),
+                            "updated_status": fields["status"],
+                        },
+                        "created_at": timestamp,
+                    }
+                )
+            for record in weekly_off_to_insert:
+                await database.db.hrms_attendance.insert_one(record)
+                await database.create_hrms_audit_log(
+                    {
+                        "id": str(uuid.uuid4()),
+                        "actor_user_id": "system:attendance_import",
+                        "action": "attendance_import_weekly_off",
+                        "entity_type": "attendance",
+                        "entity_id": record["id"],
+                        "details": {
+                            "attendance_date": record["attendance_date"],
+                            "source": workbook_path.name,
+                            "updated_status": "WEEKLY_OFF",
+                        },
+                        "created_at": timestamp,
+                    }
+                )
+            print(
+                f"Updated {changes} existing attendance records and added "
+                f"{len(weekly_off_to_insert)} Sunday WEEKLY_OFF records."
+            )
+            return
+
         to_insert = []
         for record in expected_records:
             existing = existing_by_key.get((record["employee_id"], record["attendance_date"]))
             if existing is None:
                 to_insert.append(record)
                 continue
-            compared_fields = (
-                "check_in",
-                "check_out",
-                "break_duration_minutes",
-                "total_working_hours",
-                "status",
-            )
-            if all(existing.get(field) == record.get(field) for field in compared_fields):
+            if all(existing.get(field) == record.get(field) for field in SYNC_FIELDS[:-1]):
                 continue
             raise RuntimeError(
                 "Conflicting attendance already exists for employee code "
@@ -329,7 +510,19 @@ def main() -> None:
     parser.add_argument("--month", required=True, type=int)
     parser.add_argument("--timezone", default="Asia/Kolkata")
     parser.add_argument("--apply", action="store_true", help="Write validated records; default is dry-run.")
+    parser.add_argument(
+        "--sync-existing-only",
+        action="store_true",
+        help="Update existing records for workbook employees, mark formerly recorded blank days absent, and never insert or delete.",
+    )
+    parser.add_argument(
+        "--mark-sundays-weekly-off",
+        action="store_true",
+        help="Create or update Sunday WEEKLY_OFF records (requires --sync-existing-only).",
+    )
     args = parser.parse_args()
+    if args.mark_sundays_weekly_off and not args.sync_existing_only:
+        parser.error("--mark-sundays-weekly-off requires --sync-existing-only")
     asyncio.run(
         import_workbook(
             args.workbook,
@@ -337,6 +530,8 @@ def main() -> None:
             args.month,
             args.timezone,
             args.apply,
+            args.sync_existing_only,
+            args.mark_sundays_weekly_off,
         )
     )
 

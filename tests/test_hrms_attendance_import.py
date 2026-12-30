@@ -5,7 +5,13 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
-from backend.scripts.import_hrms_attendance import _employee_names_match, _normalized_name, read_workbook
+from backend.scripts.import_hrms_attendance import (
+    _employee_names_match,
+    _normalized_name,
+    _sync_fields,
+    _weekly_off_record,
+    read_workbook,
+)
 
 
 class AttendanceWorkbookImportTests(unittest.TestCase):
@@ -58,6 +64,72 @@ class AttendanceWorkbookImportTests(unittest.TestCase):
         self.assertTrue(_employee_names_match({_normalized_name("Shivangi")}, "Shivangi", "Verma"))
         self.assertTrue(_employee_names_match({_normalized_name("R P Yadav")}, "R P", "Yadav"))
         self.assertFalse(_employee_names_match({_normalized_name("Other Person")}, "R P", "Yadav"))
+
+    def test_sync_marks_blank_existing_records_absent_and_clears_old_times(self):
+        existing = {
+            "check_in": "2026-11-04T09:30:00+05:30",
+            "check_out": "2026-11-04T18:00:00+05:30",
+            "break_duration_minutes": 0,
+            "total_working_hours": 8.5,
+            "status": "PRESENT",
+            "source": "excel_import",
+        }
+
+        updates = _sync_fields(existing, None, "2026-12-30T09:00:00+00:00")
+
+        self.assertEqual(updates["check_in"], None)
+        self.assertEqual(updates["check_out"], None)
+        self.assertEqual(updates["total_working_hours"], 0)
+        self.assertEqual(updates["status"], "ABSENT")
+        self.assertEqual(updates["source"], "excel_import")
+
+    def test_sync_replaces_an_existing_record_or_skips_matching_data(self):
+        existing = {
+            "check_in": "old",
+            "check_out": "old",
+            "break_duration_minutes": 0,
+            "total_working_hours": 8.5,
+            "status": "PRESENT",
+            "source": "excel_import",
+        }
+        expected = {
+            "check_in": "new-in",
+            "check_out": "new-out",
+            "break_duration_minutes": 0,
+            "total_working_hours": 4,
+            "status": "HALF_DAY",
+            "source": "excel_import",
+        }
+
+        updates = _sync_fields(existing, expected, "2026-12-30T09:00:00+00:00")
+        self.assertEqual(updates["check_in"], "new-in")
+        self.assertEqual(updates["status"], "HALF_DAY")
+        self.assertIsNone(_sync_fields(expected, expected, "2026-12-30T09:00:00+00:00"))
+
+    def test_weekly_off_record_has_no_working_time_and_override_clears_old_punches(self):
+        record = _weekly_off_record("employee-1", date(2026, 11, 1), "2026-12-30T09:00:00+00:00")
+        existing = {
+            "check_in": "2026-11-01T09:30:00+05:30",
+            "check_out": "2026-11-01T18:00:00+05:30",
+            "break_duration_minutes": 0,
+            "total_working_hours": 8.5,
+            "status": "PRESENT",
+            "source": "excel_import",
+        }
+
+        updates = _sync_fields(
+            existing,
+            None,
+            "2026-12-30T09:00:00+00:00",
+            status_override="WEEKLY_OFF",
+        )
+
+        self.assertEqual(record["attendance_date"], "2026-11-01")
+        self.assertEqual(record["status"], "WEEKLY_OFF")
+        self.assertEqual(record["total_working_hours"], 0)
+        self.assertEqual(updates["status"], "WEEKLY_OFF")
+        self.assertIsNone(updates["check_in"])
+        self.assertIsNone(updates["check_out"])
 
 
 if __name__ == "__main__":
