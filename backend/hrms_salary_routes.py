@@ -132,7 +132,7 @@ async def monthly_salary_summary(period: str, session: dict = Depends(require_hr
         assignment = max(applicable, key=lambda item: (item.get("effective_date", ""), item.get("created_at", "")), default=None)
         attendance = attendance_by_employee.get(employee_id, [])
         leave_applications = leave_by_employee.get(employee_id, [])
-        calculation = calculate_payroll(assignments, period, attendance, leave_applications) if applicable else {}
+        calculation = calculate_payroll(applicable, period, attendance, leave_applications) if applicable else {}
         monthly_gross = salary_structure_totals(assignment.get("earnings", []), assignment.get("deductions", []))[0] if assignment else 0
         summary.append({
             "employee_id": employee_id,
